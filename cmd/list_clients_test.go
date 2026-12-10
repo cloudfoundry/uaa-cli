@@ -1,13 +1,15 @@
 package cmd_test
 
 import (
+	"fmt"
+	"net/http"
+
 	"code.cloudfoundry.org/uaa-cli/config"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gbytes"
 	. "github.com/onsi/gomega/gexec"
 	. "github.com/onsi/gomega/ghttp"
-	"net/http"
 )
 
 var _ = Describe("ListClients", func() {
@@ -81,6 +83,41 @@ var _ = Describe("ListClients", func() {
 			})
 
 		})
+
+		DescribeTable("handles client response field variants when listing clients",
+			func(responseFields string, expectedFields string) {
+				response := fmt.Sprintf(`{
+					"resources": [{"client_id": "identity"%s}],
+					"startIndex": 1,
+					"itemsPerPage": 1,
+					"totalResults": 1
+				}`, responseFields)
+				server.RouteToHandler("GET", "/oauth/clients",
+					RespondWith(http.StatusOK, response, contentTypeJson))
+
+				session := runCommand("list-clients")
+
+				Eventually(session).Should(Exit(0), "%s", session.Err.Contents())
+				Expect(session.Out.Contents()).To(MatchJSON(
+					fmt.Sprintf(`[{"client_id": "identity"%s}]`, expectedFields)))
+			},
+			Entry("without either field", "", ""),
+			Entry("with an empty resource IDs array", `,"resource_ids":[]`, ""),
+			Entry("with none in the resource IDs array", `,"resource_ids":["none"]`, `,"resource_ids":["none"]`),
+			Entry("with multiple resource IDs excluding none",
+				`,"resource_ids":["resource-a","resource-b"]`, `,"resource_ids":["resource-a","resource-b"]`),
+			Entry("with none as a legacy resource IDs string", `,"resource_ids":"none"`, `,"resource_ids":["none"]`),
+			Entry("with a duplicate resource IDs string after the array",
+				`,"resource_ids":["none"],"resource_ids":"none"`, `,"resource_ids":["none"]`),
+			Entry("with null autoapprove", `,"autoapprove":null`, ""),
+			Entry("with an empty autoapprove string", `,"autoapprove":""`, `,"autoapprove":""`),
+			Entry("with an empty autoapprove array", `,"autoapprove":[]`, `,"autoapprove":[]`),
+			Entry("with a list of autoapproved scopes", `,"autoapprove":["openid","scim.read"]`, `,"autoapprove":["openid","scim.read"]`),
+			Entry("with autoapprove true", `,"autoapprove":true`, `,"autoapprove":true`),
+			Entry("with autoapprove false", `,"autoapprove":false`, `,"autoapprove":false`),
+			Entry("with duplicate autoapprove where true follows the empty array",
+				`,"autoapprove":[],"autoapprove":true`, `,"autoapprove":true`),
+		)
 
 		Context("when the request to /oauth/clients fails", func() {
 			BeforeEach(func() {
