@@ -67,9 +67,19 @@ func TestCommandResponseCompatibility(t *testing.T) {
 			want:     map[string]string{"email_verified": "true", "roles": `["developer"]`, "user_attributes": `{"team":["identity"]}`, "previous_logon_time": "null"},
 		},
 		{
+			name: "userinfo preserves false and empty claims", path: "/userinfo", run: UserinfoCmd,
+			response: `{"user_id":"u","email_verified":false,"roles":[],"user_attributes":{},"previous_logon_time":0}`,
+			want:     map[string]string{"email_verified": "false", "roles": "[]", "user_attributes": "{}", "previous_logon_time": "0"},
+		},
+		{
 			name: "info", path: "/info", run: InfoCmd,
 			response: `{"app":{"version":"79"},"showLoginLinks":true,"idpDefinitions":{"saml-example":"https://uaa.example.test/saml2/authenticate/saml-example"}}`,
 			want:     map[string]string{"showLoginLinks": "true"},
+		},
+		{
+			name: "info preserves false login links", path: "/info", run: InfoCmd,
+			response: `{"app":{"version":"79"},"showLoginLinks":false}`,
+			want:     map[string]string{"showLoginLinks": "false"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -15,7 +15,14 @@ func ListGroupValidations(cfg config.Config) error {
 }
 
 func ListGroupsCmd(api *uaa.API, printer cli.Printer, filter, sortBy, sortOrder, attributes string) error {
-	group, err := api.ListAllGroups(filter, sortBy, attributes, uaa.SortOrder(sortOrder))
+	if attributes != "" {
+		projected, err := api.ListAllGroupAttributes(filter, sortBy, attributes, uaa.SortOrder(sortOrder))
+		if err != nil {
+			return err
+		}
+		return printer.Print(projected)
+	}
+	group, err := api.ListAllGroups(filter, sortBy, "", uaa.SortOrder(sortOrder))
 	if err != nil {
 		return err
 	}

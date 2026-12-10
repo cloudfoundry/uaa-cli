@@ -18,7 +18,10 @@ func UserinfoCmd(api *uaa.API) error {
 		return err
 	}
 
-	return cli.NewJsonPrinter(log).Print(i)
+	return cli.NewJsonPrinter(log).Print(struct {
+		*uaa.UserInfo
+		PreviousLoginTime *int64 `json:"previous_logon_time"`
+	}{UserInfo: i, PreviousLoginTime: i.NullablePreviousLoginTime()})
 }
 
 var userinfoCmd = cobra.Command{
