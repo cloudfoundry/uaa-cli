@@ -16,7 +16,14 @@ func ListUserValidations(cfg config.Config) error {
 }
 
 func ListUsersCmd(api *uaa.API, printer cli.Printer, filter, sortBy, sortOrder, attributes string) error {
-	user, err := api.ListAllUsers(filter, sortBy, attributes, uaa.SortOrder(sortOrder))
+	if attributes != "" {
+		projected, err := api.ListAllUserAttributes(filter, sortBy, attributes, uaa.SortOrder(sortOrder))
+		if err != nil {
+			return err
+		}
+		return printer.Print(projected)
+	}
+	user, err := api.ListAllUsers(filter, sortBy, "", uaa.SortOrder(sortOrder))
 	if err != nil {
 		return err
 	}
