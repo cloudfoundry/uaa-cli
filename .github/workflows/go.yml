@@ -16,7 +16,7 @@ jobs:
       matrix: ${{ steps.versions.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
-      - uses: arnested/go-version-action@2333ba8d3a6cf7c71cc00a2a6d1c356aef9aa304
+      - uses: arnested/go-version-action@e6ce5a53395a1a675a61bf66005d3531c025a654
         id: versions
 
   build:
