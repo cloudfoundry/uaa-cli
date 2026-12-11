@@ -37,6 +37,7 @@ Each command name below links to a page with a full description, including all a
 | [`get-client`](commands/get-client.md) | View a client registration |
 | [`list-clients`](commands/list-clients.md) | See all clients in the targeted UAA |
 | [`set-client-secret`](commands/set-client-secret.md) | Update the secret for a client |
+| [`change-client-secret`](commands/change-client-secret.md) | Change secret for authenticated client |
 
 ## Managing Users
 
@@ -44,11 +45,13 @@ Each command name below links to a page with a full description, including all a
 |---------|-------------|
 | [`create-user`](commands/create-user.md) | Create a user |
 | [`get-user`](commands/get-user.md) | Look up a user by username |
+| [`update-user`](commands/update-user.md) | Update a user account |
 | [`list-users`](commands/list-users.md) | Search and list users with SCIM filters |
 | [`delete-user`](commands/delete-user.md) | Delete a user by username |
 | [`activate-user`](commands/activate-user.md) | Activate a user by username |
 | [`deactivate-user`](commands/deactivate-user.md) | Deactivate a user by username |
 | [`set-password`](commands/set-password.md) | Set password for a user (admin) |
+| [`unlock-user`](commands/unlock-user.md) | Unlock a user account by username |
 
 ## Managing Groups
 
