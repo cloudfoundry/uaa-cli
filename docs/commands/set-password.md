@@ -14,9 +14,12 @@ uaa set-password USERNAME [flags]
 
 | Flag | Short | Default | Description |
 |------|-------|---------|-------------|
-| `--password` | `-p` | | New password for the user (will prompt if not provided) |
+| `--password` | `-p` | | New password for the user |
+| `--password-stdin` | | `false` | Read the new password from piped or redirected standard input |
 | `--origin` | `-o` | | Identity provider in which to search. Examples: uaa, ldap, etc. |
 | `--zone` | `-z` | | Identity zone subdomain in which to set the password |
+
+The command prompts for the password when neither password flag is supplied. Use one password flag at a time. With `--password-stdin`, the command reads the first line and preserves spaces. A file with no final newline also works.
 
 ## Global Flags
 
@@ -32,6 +35,12 @@ uaa set-password testuser
 
 # Set password via command line flag
 uaa set-password testuser --password newpassword123
+
+# Pipe a password to the command
+printf '%s\n' "$NEW_PASSWORD" | uaa set-password testuser --password-stdin
+
+# Set password from a redirected file
+uaa set-password testuser --password-stdin < password.txt
 
 # Set password for user in specific origin
 uaa set-password testuser --password newpass --origin ldap

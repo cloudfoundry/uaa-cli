@@ -1,7 +1,9 @@
 package cmd_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"strings"
 
 	"code.cloudfoundry.org/uaa-cli/config"
 	"code.cloudfoundry.org/uaa-cli/fixtures"
@@ -37,6 +39,43 @@ var _ = Describe("SetPassword", func() {
 		Expect(server.ReceivedRequests()).To(HaveLen(2))
 		Eventually(session).Should(Exit(0))
 		Expect(session.Out).To(Say("Password for user testuser successfully set."))
+	})
+
+	DescribeTable("sets a user password from stdin", func(input, password string) {
+		server.RouteToHandler("GET", "/Users", CombineHandlers(
+			VerifyRequest("GET", "/Users", "count=100&filter=userName+eq+%22testuser%22&startIndex=1"),
+			RespondWith(http.StatusOK, fixtures.PaginatedResponse(uaa.User{Username: "testuser", ID: "abcdef"})),
+		))
+		body, err := json.Marshal(map[string]string{"password": password})
+		Expect(err).NotTo(HaveOccurred())
+		server.RouteToHandler("PUT", "/Users/abcdef/password", CombineHandlers(
+			VerifyJSON(string(body)),
+			RespondWith(http.StatusOK, `{"message": "password updated"}`),
+		))
+
+		session := runCommandWithStdin(strings.NewReader(input), "set-password", "testuser", "--password-stdin")
+		Eventually(session).Should(Exit(0))
+		Expect(server.ReceivedRequests()).To(HaveLen(2))
+		Expect(session.Out).NotTo(Say("New password"))
+	},
+		Entry("with a newline", "newpass\n", "newpass"),
+		Entry("with CRLF and surrounding spaces", " newpass \r\n", " newpass "),
+		Entry("without a newline", "newpass", "newpass"),
+		Entry("with multiple lines", "newpass\nignored\n", "newpass"),
+	)
+
+	It("rejects empty stdin", func() {
+		session := runCommandWithStdin(strings.NewReader(""), "set-password", "testuser", "--password-stdin")
+		Eventually(session).Should(Exit(1))
+		Expect(session.Err).To(Say("no password was provided on stdin"))
+		Expect(server.ReceivedRequests()).To(BeEmpty())
+	})
+
+	It("rejects both password flags", func() {
+		session := runCommand("set-password", "testuser", "--password-stdin", "--password", "newpass")
+		Eventually(session).Should(Exit(1))
+		Expect(session.Err).To(Say("none of the others can be"))
+		Expect(server.ReceivedRequests()).To(BeEmpty())
 	})
 
 	It("sets a user password with --verbose", func() {
@@ -167,7 +206,7 @@ var _ = Describe("SetPassword", func() {
 			session := runCommand("set-password", "testuser")
 
 			Eventually(session).Should(Exit(1))
-			Expect(session.Err).To(Say("Could not read password interactively. Specify the password with the --password flag instead."))
+			Expect(session.Err).To(Say("Could not read password interactively. Use --password or --password-stdin instead."))
 		})
 	})
 })
