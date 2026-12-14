@@ -2,7 +2,7 @@
 
 [← Command Reference](../commands.md)
 
-Set password for a user account by username (admin operation). This command allows administrators to change a user's password without knowing the current password.
+Set the password for a UAA-managed user by username. Users managed by external identity providers must change their password at that provider.
 
 ## Usage
 
@@ -17,7 +17,7 @@ uaa set-password USERNAME [flags]
 | `--password` | `-p` | | New password for the user |
 | `--password-stdin` | | `false` | Read the new password from piped or redirected standard input |
 | `--origin` | `-o` | | Identity provider in which to search. Examples: uaa, ldap, etc. |
-| `--zone` | `-z` | | Identity zone subdomain in which to set the password |
+| `--zone` | `-z` | | Identity zone ID for header-based targeting, if supported by the UAA server |
 
 The command prompts for the password when neither password flag is supplied. Use one password flag at a time. With `--password-stdin`, the command reads the first line and preserves spaces. A file with no final newline also works.
 
@@ -25,7 +25,7 @@ The command prompts for the password when neither password flag is supplied. Use
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--verbose` | `-v` | Print additional info on HTTP requests |
+| `--verbose` | `-v` | Print HTTP debugging details |
 
 ## Examples
 
@@ -42,11 +42,8 @@ printf '%s\n' "$NEW_PASSWORD" | uaa set-password testuser --password-stdin
 # Set password from a redirected file
 uaa set-password testuser --password-stdin < password.txt
 
-# Set password for user in specific origin
-uaa set-password testuser --password newpass --origin ldap
-
-# Set password for user in specific zone
-uaa set-password testuser --password newpass --zone my-zone
+# Choose the UAA-managed account if the username also exists in another origin
+uaa set-password testuser --password newpass --origin uaa
 
 # Use verbose mode to see request details
 uaa set-password testuser --password newpass --verbose
@@ -54,7 +51,9 @@ uaa set-password testuser --password newpass --verbose
 
 ## Authentication Requirements
 
-This command requires administrative privileges. You need a token with `password.write` or `scim.write` scopes.
+Use a trusted client token or an administrator token when resetting another user’s password. The token needs `scim.read` to find the user and `password.write` to reset the password.
+
+For an identity zone, target that zone’s UAA URL and obtain a token issued by that zone. Standard UAA restricts the scopes it carries across a zone switch and does not carry `password.write`, so a header-based request with `--zone` cannot perform that reset. Omit `--zone` when using the zone’s own endpoint and token.
 
 ## See Also
 

@@ -16,9 +16,11 @@ import (
 )
 
 var _ = Describe("SetPassword", func() {
+	const savedToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWV9.TJVA95OrM7E2cBab30RMHrHDcEfxjoYZgeFONFh7HgQ"
+
 	BeforeEach(func() {
 		c := config.NewConfigWithServerURL(server.URL())
-		ctx := config.NewContextWithToken("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWV9.TJVA95OrM7E2cBab30RMHrHDcEfxjoYZgeFONFh7HgQ")
+		ctx := config.NewContextWithToken(savedToken)
 		c.AddContext(ctx)
 		Expect(config.WriteConfig(c)).Should(Succeed())
 	})
@@ -81,10 +83,12 @@ var _ = Describe("SetPassword", func() {
 	It("sets a user password with --verbose", func() {
 		server.RouteToHandler("GET", "/Users", CombineHandlers(
 			VerifyRequest("GET", "/Users", "count=100&filter=userName+eq+%22testuser%22&startIndex=1"),
+			VerifyHeaderKV("Authorization", "Bearer "+savedToken),
 			RespondWith(http.StatusOK, fixtures.PaginatedResponse(uaa.User{Username: "testuser", ID: "abcdef", Meta: &uaa.Meta{Version: 10}})),
 		))
 		server.RouteToHandler("PUT", "/Users/abcdef/password", CombineHandlers(
 			VerifyRequest("PUT", "/Users/abcdef/password", ""),
+			VerifyHeaderKV("Authorization", "Bearer "+savedToken),
 			VerifyJSON(`{"password": "newpass"}`),
 			RespondWith(http.StatusOK, `{"message": "password updated"}`),
 		))
@@ -93,12 +97,16 @@ var _ = Describe("SetPassword", func() {
 
 		Expect(server.ReceivedRequests()).To(HaveLen(2))
 		Eventually(session).Should(Exit(0))
-		Expect(session.Out).To(Say("Password for user testuser successfully set."))
+		Expect(string(session.Out.Contents())).To(ContainSubstring("PUT /Users/abcdef/password"))
+		Expect(string(session.Out.Contents())).To(ContainSubstring("Password for user testuser successfully set."))
+		for _, output := range []*Buffer{session.Out, session.Err} {
+			Expect(string(output.Contents())).NotTo(ContainSubstring("newpass"))
+		}
 	})
 
 	It("sets a user password with --origin", func() {
 		server.RouteToHandler("GET", "/Users", CombineHandlers(
-			VerifyRequest("GET", "/Users", "count=100&filter=userName+eq+%22testuser%22+and+origin+eq+%22ldap%22&startIndex=1"),
+			VerifyRequest("GET", "/Users", "count=100&filter=userName+eq+%22testuser%22+and+origin+eq+%22uaa%22&startIndex=1"),
 			RespondWith(http.StatusOK, fixtures.PaginatedResponse(uaa.User{Username: "testuser", ID: "abcdef", Meta: &uaa.Meta{Version: 10}})),
 		))
 		server.RouteToHandler("PUT", "/Users/abcdef/password", CombineHandlers(
@@ -107,7 +115,7 @@ var _ = Describe("SetPassword", func() {
 			RespondWith(http.StatusOK, `{"message": "password updated"}`),
 		))
 
-		session := runCommand("set-password", "testuser", "--password", "newpass", "--origin", "ldap")
+		session := runCommand("set-password", "testuser", "--password", "newpass", "--origin", "uaa")
 
 		Expect(server.ReceivedRequests()).To(HaveLen(2))
 		Eventually(session).Should(Exit(0))
@@ -135,15 +143,68 @@ var _ = Describe("SetPassword", func() {
 	})
 
 	Describe("error conditions", func() {
-		It("displays error when user not found", func() {
+		DescribeTable("rejects a user managed by an external identity provider", func(flags []string) {
+			server.RouteToHandler("GET", "/Users", RespondWith(http.StatusOK,
+				fixtures.PaginatedResponse(uaa.User{Username: "testuser", ID: "abcdef", Origin: "ldap"})))
+
+			args := append([]string{"set-password", "testuser", "--password", "newpass"}, flags...)
+			session := runCommand(args...)
+			Eventually(session).Should(Exit(1))
+			Expect(session.Err).To(Say("cannot set a password for a user managed by origin"))
+			Expect(server.ReceivedRequests()).To(HaveLen(1))
+		},
+			Entry("when --origin is supplied", []string{"--origin", "ldap"}),
+			Entry("when the lookup finds an external user", []string{}),
+		)
+
+		It("fails without a password update when the lookup returns no user ID", func() {
+			server.RouteToHandler("GET", "/Users", RespondWith(http.StatusOK,
+				fixtures.PaginatedResponse(uaa.User{Username: "testuser", Origin: "uaa"})))
+
+			session := runCommand("set-password", "testuser", "--password", "newpass")
+			Eventually(session).Should(Exit(1))
+			Expect(session.Err).To(Say("UAA returned a user without an ID"))
+			Expect(server.ReceivedRequests()).To(HaveLen(1))
+		})
+
+		It("fails without following a redirect from the password endpoint", func() {
+			server.RouteToHandler("GET", "/Users", RespondWith(http.StatusOK,
+				fixtures.PaginatedResponse(uaa.User{Username: "testuser", ID: "abcdef"})))
+			server.RouteToHandler("PUT", "/Users/abcdef/password", RespondWith(http.StatusFound, "redirect body",
+				http.Header{"Location": []string{"/login"}}))
+
+			session := runCommand("set-password", "testuser", "--password", "newpass")
+			Eventually(session).Should(Exit(1))
+			Expect(session.Err).To(Say("set password failed with status 302"))
+			Expect(string(session.Err.Contents())).NotTo(ContainSubstring("redirect body"))
+			Expect(string(session.Out.Contents())).NotTo(ContainSubstring("successfully set"))
+			Expect(server.ReceivedRequests()).To(HaveLen(2))
+		})
+
+		It("preserves quotes in a literal username and rejects an empty result", func() {
 			server.RouteToHandler("GET", "/Users", CombineHandlers(
-				VerifyRequest("GET", "/Users", "count=100&filter=userName+eq+%22nobody%22&startIndex=1"),
-				RespondWith(http.StatusNotFound, `{"error": "scim_resource_not_found", "error_description": "User nobody does not exist"}`),
+				func(_ http.ResponseWriter, request *http.Request) {
+					Expect(request.URL.Query().Get("filter")).To(Equal(`userName eq "Alex \"AJ\""`))
+				},
+				RespondWith(http.StatusOK, fixtures.PaginatedResponse()),
 			))
 
-			session := runCommand("set-password", "nobody", "--password", "newpass")
-
+			session := runCommand("set-password", `Alex "AJ"`, "--password", "newpass")
 			Eventually(session).Should(Exit(1))
+			Expect(session.Err).To(Say("not found"))
+			Expect(server.ReceivedRequests()).To(HaveLen(1))
+		})
+
+		It("fails without updating a password when a username is ambiguous", func() {
+			server.RouteToHandler("GET", "/Users", RespondWith(http.StatusOK, fixtures.PaginatedResponse(
+				uaa.User{Username: "testuser", ID: "abcdef", Origin: "uaa"},
+				uaa.User{Username: "testuser", ID: "defabc", Origin: "ldap"},
+			)))
+
+			session := runCommand("set-password", "testuser", "--password", "newpass")
+			Eventually(session).Should(Exit(1))
+			Expect(session.Err).To(Say("multiple accounts match user"))
+			Expect(server.ReceivedRequests()).To(HaveLen(1))
 		})
 
 		It("displays error when password change request fails", func() {
@@ -153,13 +214,15 @@ var _ = Describe("SetPassword", func() {
 			))
 			server.RouteToHandler("PUT", "/Users/abcdef/password", CombineHandlers(
 				VerifyRequest("PUT", "/Users/abcdef/password", ""),
-				RespondWith(http.StatusBadRequest, `{"error": "invalid_password", "error_description": "Password does not meet policy requirements"}`),
+				RespondWith(http.StatusBadRequest, `{"error": "invalid_password", "error_description": "Password does not meet policy requirements: weak", "extra": "private response detail"}`),
 			))
 
 			session := runCommand("set-password", "testuser", "--password", "weak")
 
 			Eventually(session).Should(Exit(1))
-			Expect(session.Err).To(Say("Password does not meet policy requirements"))
+			Expect(session.Err).To(Say(`Password does not meet policy requirements: \[redacted\]`))
+			Expect(string(session.Err.Contents())).NotTo(ContainSubstring("private response detail"))
+			Expect(string(session.Err.Contents())).NotTo(ContainSubstring("weak"))
 		})
 	})
 

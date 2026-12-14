@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
@@ -18,9 +19,36 @@ import (
 )
 
 func SetPasswordCmd(api *uaa.API, username, origin, attributes, password, zoneID string) error {
-	user, err := api.GetUserByUsername(username, origin, attributes)
+	if username == "" {
+		return errors.New("username cannot be blank")
+	}
+	// SCIM string literals use JSON syntax. Keep usernames and origins literal in the filter.
+	encodedUsername, _ := json.Marshal(username)
+	filter := "userName eq " + string(encodedUsername)
+	if origin != "" {
+		encodedOrigin, _ := json.Marshal(origin)
+		filter += " and origin eq " + string(encodedOrigin)
+	}
+	users, err := api.ListAllUsers(filter, "", attributes, "")
 	if err != nil {
 		return err
+	}
+	if len(users) == 0 {
+		return fmt.Errorf("user %q not found", username)
+	}
+	if len(users) > 1 {
+		if origin == "" {
+			return fmt.Errorf("multiple accounts match user %q. Specify the identity provider with --origin", username)
+		}
+		return fmt.Errorf("multiple accounts match user %q in origin %q", username, origin)
+	}
+
+	user := users[0]
+	if user.ID == "" {
+		return errors.New("UAA returned a user without an ID")
+	}
+	if user.Origin != "" && user.Origin != "uaa" {
+		return fmt.Errorf("cannot set a password for a user managed by origin %q", user.Origin)
 	}
 
 	err = setPasswordByID(api, user.ID, password, zoneID)
@@ -45,13 +73,23 @@ func setPasswordByID(api *uaa.API, userID, password, zoneID string) error {
 		headers = append(headers, fmt.Sprintf("X-Identity-Zone-Id: %s", zoneID))
 	}
 
-	_, resBody, status, err := api.Curl(path, "PUT", string(data), headers)
+	_, resBody, status, err := api.Curl(path, http.MethodPut, string(data), headers)
 	if err != nil {
 		return err
 	}
 
-	if status >= 400 {
-		return fmt.Errorf("set password failed with status %d: %s", status, resBody)
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		var response struct {
+			Description string `json:"error_description"`
+		}
+		if json.Unmarshal([]byte(resBody), &response) == nil && response.Description != "" {
+			description := response.Description
+			if password != "" {
+				description = strings.ReplaceAll(description, password, "[redacted]")
+			}
+			return fmt.Errorf("set password failed with status %d: %q", status, description)
+		}
+		return fmt.Errorf("set password failed with status %d", status)
 	}
 
 	return nil
@@ -126,6 +164,11 @@ var setPasswordCmd = &cobra.Command{
 			return nil
 		}
 
+		// Keep the saved token and reset request on the configured endpoint.
+		api.Client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+
 		err = SetPasswordCmd(api, args[0], origin, attributes, password, zoneSubdomain)
 		cli.NotifyErrorsWithRetry(err, log, GetSavedConfig())
 		return nil
@@ -140,6 +183,6 @@ func init() {
 	setPasswordCmd.Flags().StringVarP(&userPassword, "password", "p", "", "new password for the user")
 	setPasswordCmd.Flags().BoolVar(&passwordStdin, "password-stdin", false, "read the new password from piped or redirected standard input")
 	setPasswordCmd.MarkFlagsMutuallyExclusive("password", "password-stdin")
-	setPasswordCmd.Flags().StringVarP(&zoneSubdomain, "zone", "z", "", "the identity zone subdomain in which to set the password")
+	setPasswordCmd.Flags().StringVarP(&zoneSubdomain, "zone", "z", "", "identity zone ID for header-based targeting, if supported by the UAA server")
 	setPasswordCmd.Flags().StringVarP(&origin, "origin", "o", "", "the identity provider in which to search. Examples: uaa, ldap, etc.")
 }
