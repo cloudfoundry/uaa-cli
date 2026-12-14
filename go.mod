@@ -3,7 +3,7 @@ module code.cloudfoundry.org/uaa-cli
 go 1.26.7
 
 require (
-	github.com/cloudfoundry-community/go-uaa v0.5.2
+	github.com/cloudfoundry-community/go-uaa v0.5.3
 	github.com/fatih/color v1.19.0
 	github.com/olekukonko/tablewriter v1.1.5
 	github.com/onsi/ginkgo/v2 v2.36.0
