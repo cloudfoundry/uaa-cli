@@ -80,8 +80,11 @@ homebrew_casks:
    hooks:
     post:
       install_steps: |
-        if OS.mac?
-          Dir.glob("#{staged_path}/uaa*").each do |file|
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", file]
+        on_macos do
+          if_path_exists "uaa-darwin-arm64-{{ .Version }}", base: :staged_path do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/uaa-darwin-arm64-{{ .Version }}"]
+          end
+          if_path_exists "uaa-darwin-amd64-{{ .Version }}", base: :staged_path do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/uaa-darwin-amd64-{{ .Version }}"]
           end
         end
